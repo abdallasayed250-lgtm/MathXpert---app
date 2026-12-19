@@ -156,6 +156,11 @@ pre.msg{white-space:pre-wrap;font-family:inherit;font-size:14px;line-height:1.7;
 .gbar .track{height:10px;background:var(--soft);border-radius:6px;overflow:hidden}
 .gbar .track i{display:block;height:100%;background:var(--ok);border-radius:6px}
 details summary{cursor:pointer}
+.ss .sc{text-align:right;flex:none}
+.ss .sc b{display:block;font-size:18px;font-weight:700;line-height:1.1}
+.ss .sc b em{font-style:normal;font-size:13px;font-weight:600;color:var(--ok);margin-inline-start:3px}
+.ss .sc span{font-size:12px;color:var(--mute)}
+.ss .medal{width:34px;height:34px;border-radius:12px;flex:none}
 </style>
 </head>
 <body>
@@ -221,7 +226,7 @@ function waLink(phone, text){ const p = normPhone(phone); if(!validPhone(p)) ret
 function waShare(text){ return 'https://wa.me/?text='+encodeURIComponent(text); }
 function fmt(n){ return n === null || n === undefined || n === '' ? '—' : Number(n).toLocaleString('en-US'); }
 function pct(n){ return n === null || n === undefined || n === '' ? '—' : n+'%'; }
-function toast(msg, ms){ const t = document.createElement('div'); t.className='toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), ms || 2600); }
+function toast(msg, ms){ document.querySelectorAll('.toast').forEach(x => x.remove()); const t = document.createElement('div'); t.className='toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), ms || 2600); }
 function chip(text, c){ return `<span class="chip ${c||''}">${esc(text)}</span>`; }
 function groupsOf(grade){ return (S.boot.groups||[]).filter(g => g.grade === grade); }
 function studentsOf(grade, group){ return (S.boot.students||[]).filter(s => s.grade === grade && (!group || s.group === group)).sort((a,b)=>a.name.localeCompare(b.name)); }
@@ -414,6 +419,7 @@ function recSummary(r, x){
   if(r.attendance !== 'Absent'){
     if(r.payment) out.push(chip(r.payment === 'Discount' ? 'Discount −'+r.discount : r.payment, CLR[r.payment]));
     if(x.s.max) out.push(chip(r.quizStatus === 'Not taken' ? 'No quiz' : (r.score+' / '+x.s.max), 'a'));
+    if(parseFloat(r.bonus) > 0) out.push(chip('+'+r.bonus+' bonus', 'g'));
     if(r.homework) out.push(chip('HW '+r.homework, CLR[r.homework]));
   }
   if(r.notify) out.push(chip('Inform parent', 'r'));
@@ -442,7 +448,8 @@ let ED = null;
 function editRec(id){
   const x = S.sess[S.cur]; const st = rosterOf(x).find(s => s.id === id); if(!st) return;
   const r = x.recs[id];
-  ED = Object.assign({studentId: id, name: st.name, group: st.group, makeUp: st.makeUp, attendance: '', payment: '', discount: '', score: '', quizStatus: '', homework: '', notify: false, parentNote: '', note: ''}, r ? JSON.parse(JSON.stringify(r)) : {});
+  ED = Object.assign({studentId: id, name: st.name, group: st.group, makeUp: st.makeUp, attendance: '', payment: '', discount: '', score: '', quizStatus: '', homework: '', notify: false, parentNote: '', note: '', bonus: ''}, r ? JSON.parse(JSON.stringify(r)) : {});
+  ED.hasBonus = parseFloat(ED.bonus) > 0;
   openSheet(editorView());
 }
 function curSess(){ return S.cur === '__edit' ? S.editSess : S.sess[S.cur]; }
@@ -457,7 +464,9 @@ function editorView(){
       ${e.payment === 'Discount' ? `<label class="f">Discount amount (EGP)</label><input class="in" type="number" inputmode="decimal" placeholder="Discount amount (EGP)" value="${esc(e.discount)}" data-in="ed" data-k="discount">` : ''}
       ${x.s.max ? `<label class="f">${exam?'Exam':'Quiz'} score (out of ${esc(x.s.max)})</label>
         <div class="row"><input class="in grow" type="number" inputmode="decimal" min="0" max="${esc(x.s.max)}" placeholder="Score" value="${esc(e.quizStatus==='Not taken'?'':e.score)}" data-in="ed" data-k="score" ${e.quizStatus==='Not taken'?'disabled':''}>
-        <button class="btn small ${e.quizStatus==='Not taken'?'':'ghost'}" data-a="edNoQuiz">Didn't take it</button></div>` : ''}
+        <button class="btn small ${e.quizStatus==='Not taken'?'':'ghost'}" data-a="edNoQuiz">Didn't take it</button></div>
+        <label class="f">Bonus points?</label><div class="seg"><button class="${!e.hasBonus?'on':''}" data-a="edBonus" data-v="">No</button><button class="${e.hasBonus?'on g':''}" data-a="edBonus" data-v="1">Yes, add bonus</button></div>
+        ${e.hasBonus ? `<input class="in" style="margin-top:8px" type="number" inputmode="decimal" min="0" placeholder="How many bonus marks?" value="${esc(e.bonus)}" data-in="ed" data-k="bonus">` : ''}` : ''}
       ${!exam ? `<label class="f">Homework</label>${seg('homework', HW, true)}` : ''}` : ''}
     <label class="f">Inform parent?</label><div class="seg"><button class="${!e.notify?'on':''}" data-a="ed" data-k="notify" data-v="">No</button><button class="${e.notify?'on r':''}" data-a="ed" data-k="notify" data-v="1">Yes</button></div>
     ${e.notify ? `<textarea class="in ar" style="margin-top:8px" placeholder="What should the parent know? (goes into the WhatsApp report)" data-in="ed" data-k="parentNote">${esc(e.parentNote)}</textarea>` : ''}
@@ -477,13 +486,14 @@ function saveRec(next){
       if(sc < 0 || sc > parseFloat(x.s.max)) return toast('Score must be between 0 and '+x.s.max);
       e.quizStatus = 'Taken'; e.score = sc;
     }
+    if(e.hasBonus){ const bn = parseFloat(e.bonus); if(!(bn > 0)) return toast('Write how many bonus marks, or choose “No”'); e.bonus = bn; } else e.bonus = '';
     if(x.s.type !== 'Exam' && !e.homework) return toast('Choose the homework level');
-  } else { e.payment = ''; e.discount = ''; e.score = ''; e.quizStatus = x.s.max ? 'Absent' : ''; e.homework = ''; }
+  } else { e.payment = ''; e.discount = ''; e.score = ''; e.quizStatus = x.s.max ? 'Absent' : ''; e.homework = ''; e.bonus = ''; e.hasBonus = false; }
   if(e.quizStatus === 'Not taken') e.score = '';
   if(e.payment !== 'Discount') e.discount = '';
   const nw = (x.newStudents || []).find(n => n.id === e.studentId);
   const rec = { sessionId: x.s.id, studentId: e.studentId, name: e.name, homeGroup: e.group, makeUp: e.makeUp, date: x.s.date, grade: x.s.grade, group: x.s.group, sessionType: x.s.type,
-    max: x.s.max, attendance: e.attendance, payment: e.payment, discount: e.discount, score: e.score, quizStatus: e.quizStatus, homework: e.homework,
+    max: x.s.max, attendance: e.attendance, payment: e.payment, discount: e.discount, score: e.score, quizStatus: e.quizStatus, homework: e.homework, bonus: e.bonus,
     notify: !!e.notify, parentNote: e.notify ? e.parentNote : '', note: e.note, by: S.boot.me.name, newStudent: !!nw };
   if(S.cur === '__edit') return saveClosedRec(rec);
   x.recs[e.studentId] = rec; enqueue('record', rec);
@@ -496,7 +506,7 @@ async function editClosed(studentId, isNew){
   const R = S.cache.report; if(!R || !isAdmin()) return;
   const ss = R.session;
   if(!S.cache.estate || S.cache.estate.id !== ss.id){
-    toast('Loading…');
+    toast('Loading…', 900);
     try{ const st = await call('sessionState', {id: ss.id}); S.cache.estate = {id: ss.id, records: st.records}; }
     catch(e){ return toast(e.message === 'offline' ? 'You need internet to edit a closed session' : e.message); }
   }
@@ -507,7 +517,7 @@ async function editClosed(studentId, isNew){
   S.cur = '__edit';
   ED = Object.assign({studentId, name: st.name || (r && r.name) || studentId, group: st.group || (r && r.homeGroup) || ss.group, makeUp: !!(st.group && st.group !== ss.group),
     attendance: '', payment: '', discount: '', score: '', quizStatus: '', homework: '', notify: false, parentNote: '', note: '', by: S.boot.me.name},
-    r ? {attendance: r.attendance, payment: r.payment, discount: r.discount, score: r.score, quizStatus: r.quizStatus, homework: r.homework, notify: !!r.notify, parentNote: r.parentNote || '', note: r.note || '', by: r.by || S.boot.me.name} : {});
+    r ? {attendance: r.attendance, payment: r.payment, discount: r.discount, score: r.score, quizStatus: r.quizStatus, homework: r.homework, bonus: r.bonus, hasBonus: parseFloat(r.bonus) > 0, notify: !!r.notify, parentNote: r.parentNote || '', note: r.note || '', by: r.by || S.boot.me.name} : {});
   openSheet(editorView());
 }
 async function saveClosedRec(rec){
@@ -858,10 +868,49 @@ VIEWS.report = function(){
   const s = R.session; const sent = R.rows.filter(r => r.sent).length;
   return `${back}<div class="card" style="margin-top:10px"><div class="muted">${esc(s.grade)} · ${esc(s.date)}</div><h2 style="margin:2px 0">${esc(s.group)} — ${esc(s.title)}</h2>
     <div class="muted">Sent ${sent} / ${R.rows.length}. Each button opens WhatsApp with the message ready — just press send.</div></div>
+    <div class="seg" style="margin-bottom:12px">${[['msg','Parent messages'],['sheet','Score sheet']].map(t => `<button class="${(S.rTab||'msg')===t[0]?'on':''}" data-a="rTab" data-v="${t[0]}">${t[1]}</button>`).join('')}</div>
+    ${(S.rTab||'msg') === 'sheet' ? scoreSheet(R) : `
     ${isAdmin() ? moneyCard(S.cache.smoney, s.id) : ''}
     ${isAdmin() ? `<div class="row" style="margin-bottom:12px"><div class="muted grow">You can change any student’s record in this session.</div><button class="chip" data-a="addToClosed">${IC.plus} Add a student</button></div>` : ''}
-    ${R.rows.map(r => reportCard(r, 'session', s.id, `${chip(r.att, CLR[r.att])}${r.score!==''?chip(r.score+' / '+r.max,'a'):''}${r.hw?chip('HW '+r.hw, CLR[r.hw]):''}${r.notify==='Yes'?chip('Has a note','r'):''}`)).join('')}`;
+    ${R.rows.map(r => reportCard(r, 'session', s.id, `${chip(r.att, CLR[r.att])}${r.score!==''?chip(r.score+' / '+r.max,'a'):''}${r.bonus?chip('+'+r.bonus+' bonus','g'):''}${r.hw?chip('HW '+r.hw, CLR[r.hw]):''}${r.notify==='Yes'?chip('Has a note','r'):''}`)).join('')}`}`;
 };
+
+/* ---------- score sheet: rank students in one session ---------- */
+const HW_RANK = {Excellent: 0, Good: 1, Bad: 2, 'Not Submitted': 3, 'Was Absent': 4};
+function scoreSheet(R){
+  const sort = S.ssSort || 'score', f = S.ssFilter || 'all', hasQuiz = !!R.session.max;
+  const total = r => r.score === '' ? null : (parseFloat(r.score) || 0) + (parseFloat(r.bonus) || 0);
+  const present = r => r.att !== 'Absent';
+  const submitted = r => r.hw === 'Excellent' || r.hw === 'Good' || r.hw === 'Bad';
+  let rows = R.rows.slice();
+  const F = {all: () => true, present, absent: r => !present(r), hwYes: submitted, hwNo: r => present(r) && !submitted(r), bonus: r => r.bonus > 0};
+  rows = rows.filter(F[f] || F.all);
+  const byName = (a, b) => a.name.localeCompare(b.name);
+  if(sort === 'score') rows.sort((a, b) => (total(b) ?? -1) - (total(a) ?? -1) || byName(a, b));
+  else if(sort === 'low') rows.sort((a, b) => (total(a) ?? 1e9) - (total(b) ?? 1e9) || byName(a, b));
+  else if(sort === 'hw') rows.sort((a, b) => (HW_RANK[a.hw] ?? 9) - (HW_RANK[b.hw] ?? 9) || (total(b) ?? -1) - (total(a) ?? -1) || byName(a, b));
+  else rows.sort(byName);
+  // Ranks by total score (ties share a rank), only for students with a score.
+  const ranked = R.rows.filter(r => total(r) !== null).sort((a, b) => total(b) - total(a));
+  const rankOf = {}; let prev = null, rk = 0;
+  ranked.forEach((r, i) => { if(total(r) !== prev){ rk = i + 1; prev = total(r); } rankOf[r.studentId] = rk; });
+  const scored = ranked.map(total), avg = scored.length ? scored.reduce((a, b) => a + b, 0) / scored.length : null;
+  const nSub = R.rows.filter(submitted).length, nPres = R.rows.filter(present).length;
+  const chips = [['all','All'],['present','Present'],['absent','Absent'],['hwYes','HW submitted'],['hwNo','HW not submitted'],['bonus','Has bonus']];
+  return `${hasQuiz ? `<div class="kpis three"><div class="kpi"><b class="num">${scored.length ? fmt(Math.max(...scored)) : '—'}</b><span>Top score / ${esc(R.session.max)}</span></div><div class="kpi"><b class="num">${avg === null ? '—' : fmt(Math.round(avg * 10) / 10)}</b><span>Average</span></div><div class="kpi"><b class="num">${nSub}/${nPres}</b><span>HW submitted</span></div></div>` :
+      `<div class="kpis"><div class="kpi"><b class="num">${nPres}/${R.rows.length}</b><span>Present</span></div><div class="kpi"><b class="num">${nSub}/${nPres}</b><span>HW submitted</span></div></div>`}
+    <label class="f" style="margin-top:4px">Sort by</label>
+    <div class="seg">${[['score','Highest score'],['low','Lowest score'],['hw','Homework'],['name','Name']].filter(o => hasQuiz || (o[0] !== 'score' && o[0] !== 'low')).map(o => `<button class="${sort===o[0]?'on':''}" data-a="ssSort" data-v="${o[0]}">${o[1]}</button>`).join('')}</div>
+    <div class="row wrap" style="margin:10px 0 12px;gap:6px">${chips.map(c => `<button class="chip ${f===c[0]?'a':''}" data-a="ssFilter" data-v="${c[0]}">${c[1]} <span class="muted num" style="font-size:12px">${R.rows.filter(F[c[0]]).length}</span></button>`).join('')}</div>
+    <div class="card list ss">${rows.map(r => {
+      const t = total(r), rk = rankOf[r.studentId];
+      const pct = t !== null && R.session.max ? Math.round(parseFloat(r.score) / R.session.max * 100) : null;
+      return `<div class="it">${rk && sort !== 'name' ? `<span class="medal ${rk<=3?'m'+rk:''}">${rk}</span>` : av(r.name)}
+        <div class="grow"><div class="nm ar">${esc(r.name)}</div><div class="meta">${!present(r) ? chip('Absent','r') : r.att === 'Late' ? chip('Late','y') : ''}${r.makeUp?chip('Make-up','b'):''}${r.hw ? chip('HW '+r.hw, CLR[r.hw]) : present(r) && R.session.type !== 'Exam' ? chip('No HW recorded') : ''}</div></div>
+        ${hasQuiz ? `<div class="sc">${t === null ? `<span class="muted">${present(r) ? 'No score' : '—'}</span>` : `<b class="num">${fmt(r.score)}${r.bonus ? `<em>+${fmt(r.bonus)}</em>` : ''}</b><span class="num">/ ${esc(R.session.max)}${pct !== null ? ' · '+pct+'%' : ''}</span>`}</div>` : ''}</div>`;
+    }).join('') || '<div class="empty">No students match this filter</div>'}</div>
+    ${isAdmin() ? '<div class="hint" style="margin:0 4px 12px">To fix a score or add a bonus, open “Parent messages” and press Edit on the student.</div>' : ''}`;
+}
 
 /* ===================== OWNER: RANKING ===================== */
 VIEWS.ranking = function(){
@@ -1133,6 +1182,7 @@ function refreshSheet(html){ const d = document.getElementById('sheet'); if(d){ 
 const ACT = {
   login: doLogin,
   editClosed: d => editClosed(d.id), addToClosed,
+  rTab: d => { S.rTab = d.v; render(); }, ssSort: d => { S.ssSort = d.v; render(); }, ssFilter: d => { S.ssFilter = d.v; render(); },
   pickGender: (d, el) => { const box = el.parentElement; box.dataset.val = d.v; box.querySelectorAll('button').forEach(b => { b.className = b.dataset.v === d.v ? 'on ' + (d.v === 'F' ? 'p' : 'b') : ''; }); },
   setGender: async d => {
     try{ await call('setGender', {id: d.id, gender: d.v}); toast('Saved ✓');
@@ -1179,6 +1229,7 @@ const ACT = {
   filter: d => { S.filter = d.v; render(); },
   editRec: d => editRec(d.id),
   ed: d => { ED[d.k] = d.k === 'notify' ? !!d.v : d.v; refreshSheet(editorView()); },
+  edBonus: d => { ED.hasBonus = !!d.v; if(!ED.hasBonus) ED.bonus = ''; refreshSheet(editorView()); },
   edNoQuiz: () => { ED.quizStatus = ED.quizStatus === 'Not taken' ? '' : 'Not taken'; if(ED.quizStatus) ED.score=''; refreshSheet(editorView()); },
   saveRec: d => saveRec(!!d.v), closeSheet,
   restAbsent, addMakeUp,
