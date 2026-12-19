@@ -430,8 +430,9 @@ function editRec(id){
   ED = Object.assign({studentId: id, name: st.name, group: st.group, makeUp: st.makeUp, attendance: '', payment: '', discount: '', score: '', quizStatus: '', homework: '', notify: false, parentNote: '', note: ''}, r ? JSON.parse(JSON.stringify(r)) : {});
   openSheet(editorView());
 }
+function curSess(){ return S.cur === '__edit' ? S.editSess : S.sess[S.cur]; }
 function editorView(){
-  const x = S.sess[S.cur], e = ED, absent = e.attendance === 'Absent', exam = x.s.type === 'Exam';
+  const x = curSess(), e = ED, absent = e.attendance === 'Absent', exam = x.s.type === 'Exam';
   const seg = (k, opts, wrap) => `<div class="seg ${wrap?'wrap':''}">${opts.map(o => `<button class="${e[k]===o[0]?'on '+o[1]:''}" data-a="ed" data-k="${k}" data-v="${o[0]}">${o[0]}${o[2]?`<small>${o[2]}</small>`:''}</button>`).join('')}</div>`;
   return `<div class="hd"><h2 class="ar">${esc(e.name)}</h2><button class="x" data-a="closeSheet">×</button></div>
     <div class="muted">${esc(e.group)}${e.makeUp?' · Make-up attendance':''}</div>
@@ -446,10 +447,11 @@ function editorView(){
     <label class="f">Inform parent?</label><div class="seg"><button class="${!e.notify?'on':''}" data-a="ed" data-k="notify" data-v="">No</button><button class="${e.notify?'on r':''}" data-a="ed" data-k="notify" data-v="1">Yes</button></div>
     ${e.notify ? `<textarea class="in ar" style="margin-top:8px" placeholder="What should the parent know? (goes into the WhatsApp report)" data-in="ed" data-k="parentNote">${esc(e.parentNote)}</textarea>` : ''}
     <label class="f">Note (internal)</label><textarea class="in ar" placeholder="Anything that happened in class" data-in="ed" data-k="note">${esc(e.note)}</textarea>
-    <div class="row" style="margin-top:16px"><button class="btn ghost grow" data-a="saveRec" data-v="">Save</button><button class="btn accent grow" data-a="saveRec" data-v="next">Save & next ›</button></div>`;
+    ${S.cur === '__edit' ? `<div class="banner b" style="margin-top:14px">Editing a closed session. The change is saved to the sheet right away.</div><button class="btn accent block" data-a="saveRec" data-v="">Save changes</button>`
+      : `<div class="row" style="margin-top:16px"><button class="btn ghost grow" data-a="saveRec" data-v="">Save</button><button class="btn accent grow" data-a="saveRec" data-v="next">Save & next ›</button></div>`}`;
 }
 function saveRec(next){
-  const x = S.sess[S.cur], e = ED;
+  const x = curSess(), e = ED;
   if(!e.attendance) return toast('Choose attendance');
   if(e.attendance !== 'Absent'){
     if(!e.payment) return toast('Choose payment status');
@@ -464,14 +466,59 @@ function saveRec(next){
   } else { e.payment = ''; e.discount = ''; e.score = ''; e.quizStatus = x.s.max ? 'Absent' : ''; e.homework = ''; }
   if(e.quizStatus === 'Not taken') e.score = '';
   if(e.payment !== 'Discount') e.discount = '';
-  const nw = x.newStudents.find(n => n.id === e.studentId);
+  const nw = (x.newStudents || []).find(n => n.id === e.studentId);
   const rec = { sessionId: x.s.id, studentId: e.studentId, name: e.name, homeGroup: e.group, makeUp: e.makeUp, date: x.s.date, grade: x.s.grade, group: x.s.group, sessionType: x.s.type,
     max: x.s.max, attendance: e.attendance, payment: e.payment, discount: e.discount, score: e.score, quizStatus: e.quizStatus, homework: e.homework,
     notify: !!e.notify, parentNote: e.notify ? e.parentNote : '', note: e.note, by: S.boot.me.name, newStudent: !!nw };
+  if(S.cur === '__edit') return saveClosedRec(rec);
   x.recs[e.studentId] = rec; enqueue('record', rec);
   closeSheet();
   if(next){ const nx = rosterOf(x).find(s => !x.recs[s.id]); if(nx) { render(); return editRec(nx.id); } toast('Everyone is recorded ✓'); }
   render();
+}
+/* ---------- owner: edit a closed session from its report ---------- */
+async function editClosed(studentId, isNew){
+  const R = S.cache.report; if(!R || !isAdmin()) return;
+  const ss = R.session;
+  if(!S.cache.estate || S.cache.estate.id !== ss.id){
+    toast('Loading…');
+    try{ const st = await call('sessionState', {id: ss.id}); S.cache.estate = {id: ss.id, records: st.records}; }
+    catch(e){ return toast(e.message === 'offline' ? 'You need internet to edit a closed session' : e.message); }
+  }
+  const r = S.cache.estate.records.find(x => x.studentId === studentId);
+  const st = studentById(studentId) || {};
+  S.editSess = { s: {id: ss.id, date: ss.date, grade: ss.grade, group: ss.group, type: ss.type, title: ss.title, max: ss.max}, recs: {}, newStudents: [] };
+  if(S.cur !== '__edit') S.prevCur = S.cur;
+  S.cur = '__edit';
+  ED = Object.assign({studentId, name: st.name || (r && r.name) || studentId, group: st.group || (r && r.homeGroup) || ss.group, makeUp: !!(st.group && st.group !== ss.group),
+    attendance: '', payment: '', discount: '', score: '', quizStatus: '', homework: '', notify: false, parentNote: '', note: '', by: S.boot.me.name},
+    r ? {attendance: r.attendance, payment: r.payment, discount: r.discount, score: r.score, quizStatus: r.quizStatus, homework: r.homework, notify: !!r.notify, parentNote: r.parentNote || '', note: r.note || '', by: r.by || S.boot.me.name} : {});
+  openSheet(editorView());
+}
+async function saveClosedRec(rec){
+  const x = S.editSess; rec.by = ED.by || S.boot.me.name;
+  try{
+    await call('sync', {ops: [{opId: rid('OP'), type: 'record', data: rec}, {opId: rid('OP'), type: 'close', data: {id: x.s.id, by: S.boot.me.name, keepNew: true}}]});
+    closeSheet(); toast('Saved ✓');
+    S.cur = S.prevCur || null; S.cache.estate = null;
+    ['sessions','sessionsAll','money','dash','payroll'].forEach(k => delete S.cache[k]);
+    openReport(x.s.id);
+  }catch(e){ toast(e.message === 'offline' ? 'No internet — the change was not saved' : e.message); }
+}
+function addToClosed(){
+  const R = S.cache.report; if(!R) return;
+  const have = new Set(R.rows.map(r => r.studentId));
+  const list = (S.boot.students||[]).filter(s => s.grade === R.session.grade && !have.has(s.id))
+    .sort((a,b) => (a.group === R.session.group ? 0 : 1) - (b.group === R.session.group ? 0 : 1) || a.name.localeCompare(b.name));
+  S.acq = '';
+  openSheet(`<div class="hd"><h2>Add a student</h2><button class="x" data-a="closeSheet">×</button></div><div class="muted">A student who was in this session but not recorded.</div>
+    <input class="in" style="margin-top:10px" placeholder="Search by name" data-in="acq"><div class="list" id="acList" style="margin-top:10px">${acRows(list)}</div>`);
+  S.acList = list;
+}
+function acRows(list){
+  const q = (S.acq||'').toLowerCase();
+  const f = list.filter(s => !q || s.name.toLowerCase().includes(q)).slice(0, 40);
+  return f.length ? f.map(s => `<div class="it" data-a="pickClosed" data-id="${esc(s.id)}">${av(s.name)}<div class="grow"><div class="nm ar">${esc(s.name)}</div><div class="meta">${chip(s.group)}</div></div><span class="go">+</span></div>`).join('') : '<div class="empty">No match</div>';
 }
 async function restAbsent(){
   const x = S.sess[S.cur]; const left = rosterOf(x).filter(s => !x.recs[s.id] && !s.makeUp);
@@ -771,7 +818,7 @@ VIEWS.reports = function(){
 VIEWS.reports.after = function(){ if((S.rMode||'session')==='session' || role()==='assistant'){ if(!S.cache.sessions) load('sessions', role()==='assistant' ? 'mySessions' : 'sessions', {limit:60}, 'reports'); } };
 function reportCard(r, kind, ref, chips){
   const l = waLink(r.pp, r.text);
-  return `<div class="card"><div class="row">${av(r.name, r.sent ? 'done' : '')}<div class="grow"><b class="ar">${esc(r.name)}</b><div class="meta" style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px">${chips}</div></div>${r.sent?chip('Sent ✓','g'):''}</div>
+  return `<div class="card"><div class="row">${av(r.name, r.sent ? 'done' : '')}<div class="grow"><b class="ar">${esc(r.name)}</b><div class="meta" style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px">${chips}</div></div>${r.sent?chip('Sent ✓','g'):''}${kind === 'session' && isAdmin() ? `<button class="chip" data-a="editClosed" data-id="${esc(r.studentId)}">Edit</button>` : ''}</div>
     <details style="margin-top:6px"><summary class="muted">Preview message</summary><pre class="msg ar">${esc(r.text)}</pre></details>
     <div class="row" style="margin-top:8px">${l ? `<a class="btn wa small grow" target="_blank" rel="noopener" href="${esc(l)}" data-a="sent" data-id="${esc(r.studentId)}" data-k="${kind}" data-v="${esc(ref)}">${IC.wa}${r.sent?'Send again':'Send to parent'}</a>` : chip('No valid parent number','r')}</div></div>`;
 }
@@ -789,6 +836,7 @@ VIEWS.report = function(){
   return `${back}<div class="card" style="margin-top:10px"><div class="muted">${esc(s.grade)} · ${esc(s.date)}</div><h2 style="margin:2px 0">${esc(s.group)} — ${esc(s.title)}</h2>
     <div class="muted">Sent ${sent} / ${R.rows.length}. Each button opens WhatsApp with the message ready — just press send.</div></div>
     ${isAdmin() ? moneyCard(S.cache.smoney, s.id) : ''}
+    ${isAdmin() ? `<div class="row" style="margin-bottom:12px"><div class="muted grow">You can change any student’s record in this session.</div><button class="chip" data-a="addToClosed">${IC.plus} Add a student</button></div>` : ''}
     ${R.rows.map(r => reportCard(r, 'session', s.id, `${chip(r.att, CLR[r.att])}${r.score!==''?chip(r.score+' / '+r.max,'a'):''}${r.hw?chip('HW '+r.hw, CLR[r.hw]):''}${r.notify==='Yes'?chip('Has a note','r'):''}`)).join('')}`;
 };
 
@@ -843,7 +891,7 @@ function moneyLines(m){
     ${m.discounts ? `<div class="ln"><span>Discounts</span><span class="num neg">−${money(m.discounts)}</span></div>` : ''}
     <div class="ln"><span>Center share (${m.paid} × ${money(m.cut)})</span><span class="num neg">−${money(m.centerTotal)}</span></div>
     ${m.supervisionApplied ? `<div class="ln"><span>Supervision</span><span class="num neg">−${money(m.supervisionTotal)}</span></div>` : ''}
-    ${m.assistantCount ? `<div class="ln"><span>Assistants (${m.assistantCount} × ${money(m.assistantFee)})</span><span class="num neg">−${money(m.assistantsTotal)}</span></div>` : ''}
+    ${m.assistantCount ? `<div class="ln"><span>Assistants (${m.assistantCount === 1 ? '1 assistant' : m.assistantCount + ' assistants'})</span><span class="num neg">−${money(m.assistantsTotal)}</span></div>` : ''}
     ${m.other ? `<div class="ln"><span>Other${m.note ? ' · '+esc(m.note) : ''}</span><span class="num neg">−${money(m.other)}</span></div>` : ''}
     <div class="ln tot"><span>Your profit</span><span class="num ${m.net<0?'neg':'pos'}">${money(m.net)} EGP</span></div>
     ${m.exempt || m.notPaid ? `<div class="hint">${m.exempt ? m.exempt+' exempt' : ''}${m.exempt && m.notPaid ? ' · ' : ''}${m.notPaid ? m.notPaid+' did not pay' : ''}</div>` : ''}
@@ -1054,13 +1102,14 @@ function ask(msg, yes, no){
     document.body.appendChild(d);
   });
 }
-function openSheet(html){ closeSheet(); const d = document.createElement('div'); d.className = 'sheet'; d.id = 'sheet'; d.innerHTML = `<div class="pane">${html}</div>`; d.addEventListener('click', e => { if(e.target === d) closeSheet(); }); document.body.appendChild(d); }
-function closeSheet(){ const d = document.getElementById('sheet'); if(d) d.remove(); }
+function openSheet(html){ const old = document.getElementById('sheet'); if(old) old.remove(); const d = document.createElement('div'); d.className = 'sheet'; d.id = 'sheet'; d.innerHTML = `<div class="pane">${html}</div>`; d.addEventListener('click', e => { if(e.target === d) closeSheet(); }); document.body.appendChild(d); }
+function closeSheet(){ const d = document.getElementById('sheet'); if(d) d.remove(); if(S.cur === '__edit'){ S.cur = S.prevCur || null; } }
 function refreshSheet(html){ const d = document.getElementById('sheet'); if(d){ const p = d.querySelector('.pane'); const st = p.scrollTop; p.innerHTML = html; p.scrollTop = st; } }
 
 /* ===================== actions ===================== */
 const ACT = {
   login: doLogin,
+  editClosed: d => editClosed(d.id), addToClosed, pickClosed: d => { closeSheet(); editClosed(d.id, true); },
   assistantProfile: d => openAssistant(d.id),
   cStatus: d => { S.cStatus = d.v; S.cache.claims = null; render(); },
   claim: async d => { try{ await call('reviewClaim', {logId: d.id, status: d.v}); toast(d.v === 'Confirmed' ? 'Confirmed ✓' : 'Rejected'); ['claims','payroll','dash','money'].forEach(k => delete S.cache[k]); if(S.view === 'assistantProfile') openAssistant(S.apName); else render(); }catch(e){ toast(e.message); } },
@@ -1134,6 +1183,7 @@ const INPUT = {
   q: v => { S.q = v; const pos = document.activeElement.selectionStart; render(); const el = document.querySelector('[data-in="q"]'); el.focus(); el.setSelectionRange(pos,pos); },
   nf: (v, d) => { NF[d.k] = v; },
   ed: (v, d) => { ED[d.k] = v; },
+  acq: v => { S.acq = v; const el = document.getElementById('acList'); if(el) el.innerHTML = acRows(S.acList || []); },
   muq: v => { S.muq = v; const x = S.sess[S.cur]; document.getElementById('muList').innerHTML = muRows((S.boot.students||[]).filter(s => s.grade === x.s.grade && s.group !== x.s.group && x.extra.indexOf(s.id) < 0)); },
   aGroup: v => { S.aGroup = v; render(); },
   sGroup: v => { S.sGroup = v; render(); }, sStatus: v => { S.sStatus = v; render(); },
@@ -1152,8 +1202,8 @@ document.addEventListener('click', e => {
   if(['profile','openReport'].indexOf(el.dataset.a) < 0 && el.dataset.a === 'go') S.prevView = S.view;
   fn(Object.assign({}, el.dataset), el);
 });
-document.addEventListener('input', e => { const el = e.target.closest('[data-in]'); if(!el) return; const k = el.dataset.in; if(['q','sq','muq'].indexOf(k) >= 0 && e.type === 'input') INPUT[k](el.value, el.dataset); else if(['ed','nf'].indexOf(k) >= 0) INPUT[k](el.value, el.dataset); });
-document.addEventListener('change', e => { const el = e.target.closest('[data-in]'); if(!el) return; const k = el.dataset.in; if(['q','sq','muq','ed','nf'].indexOf(k) < 0 || (k==='nf')) INPUT[k](el.value, el.dataset); });
+document.addEventListener('input', e => { const el = e.target.closest('[data-in]'); if(!el) return; const k = el.dataset.in; if(['q','sq','muq','acq'].indexOf(k) >= 0 && e.type === 'input') INPUT[k](el.value, el.dataset); else if(['ed','nf'].indexOf(k) >= 0) INPUT[k](el.value, el.dataset); });
+document.addEventListener('change', e => { const el = e.target.closest('[data-in]'); if(!el) return; const k = el.dataset.in; if(['q','sq','muq','acq','ed','nf'].indexOf(k) < 0 || (k==='nf')) INPUT[k](el.value, el.dataset); });
 document.addEventListener('keydown', e => { if(e.key === 'Enter' && e.target.id === 'code') doLogin(); });
 
 /* ===================== start ===================== */
