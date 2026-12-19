@@ -1,0 +1,25 @@
+{
+  "name": "MathXpert Classroom",
+  "short_name": "MathXpert",
+  "description": "Attendance, quizzes, homework and parent reports for Eng. Abdullah Sayed's classes.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#16203a",
+  "theme_color": "#16203a",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
