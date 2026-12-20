@@ -196,8 +196,8 @@ function av(name, cls){ return `<span class="av ${cls||''}">${esc(initials(name)
 function money(n){ return n === null || n === undefined || n === '' ? '—' : (n < 0 ? '−' : '') + Math.abs(Math.round(Number(n))).toLocaleString('en-US'); }
 function monthLabel(ym){ const d = new Date(+ym.slice(0,4), +ym.slice(5,7)-1, 1); return d.toLocaleDateString('en-GB', {month:'long', year:'numeric'}); }
 const PAY = [['Paid','g'],['Not Paid','r'],['Discount','y'],['Exempt','b']];
-const HW = [['Excellent','g','70–100%'],['Good','b','50–69%'],['Bad','y','below 50%'],['Not Submitted','r','—'],['Was Absent','n','absent last session']];
-const CLR = {Attend:'g',Late:'y',Online:'b',Absent:'r',Paid:'g','Not Paid':'r',Discount:'y',Exempt:'b',Excellent:'g',Good:'b',Bad:'y','Not Submitted':'r','Was Absent':''};
+const HW = [['Excellent','g','70–100%'],['Good','b','50–69%'],['Bad','y','below 50%'],['Not Submitted','r','—'],['Was Absent','n','absent last session'],["Didn't take",'n','postponed to next session']];
+const CLR = {Attend:'g',Late:'y',Online:'b',Absent:'r',Paid:'g','Not Paid':'r',Discount:'y',Exempt:'b',Excellent:'g',Good:'b',Bad:'y','Not Submitted':'r','Was Absent':'',"Didn't take":''};
 
 /* ===================== storage ===================== */
 const LS = {
@@ -876,14 +876,14 @@ VIEWS.report = function(){
 };
 
 /* ---------- score sheet: rank students in one session ---------- */
-const HW_RANK = {Excellent: 0, Good: 1, Bad: 2, 'Not Submitted': 3, 'Was Absent': 4};
+const HW_RANK = {Excellent: 0, Good: 1, Bad: 2, 'Not Submitted': 3, "Didn't take": 4, 'Was Absent': 5};
 function scoreSheet(R){
   const sort = S.ssSort || 'score', f = S.ssFilter || 'all', hasQuiz = !!R.session.max;
   const total = r => r.score === '' ? null : (parseFloat(r.score) || 0) + (parseFloat(r.bonus) || 0);
   const present = r => r.att !== 'Absent';
   const submitted = r => r.hw === 'Excellent' || r.hw === 'Good' || r.hw === 'Bad';
   let rows = R.rows.slice();
-  const F = {all: () => true, present, absent: r => !present(r), hwYes: submitted, hwNo: r => present(r) && !submitted(r), bonus: r => r.bonus > 0};
+  const F = {all: () => true, present, absent: r => !present(r), hwYes: submitted, hwNo: r => present(r) && r.hw === 'Not Submitted', hwPost: r => r.hw === "Didn't take", bonus: r => r.bonus > 0};
   rows = rows.filter(F[f] || F.all);
   const byName = (a, b) => a.name.localeCompare(b.name);
   if(sort === 'score') rows.sort((a, b) => (total(b) ?? -1) - (total(a) ?? -1) || byName(a, b));
@@ -896,7 +896,7 @@ function scoreSheet(R){
   ranked.forEach((r, i) => { if(total(r) !== prev){ rk = i + 1; prev = total(r); } rankOf[r.studentId] = rk; });
   const scored = ranked.map(total), avg = scored.length ? scored.reduce((a, b) => a + b, 0) / scored.length : null;
   const nSub = R.rows.filter(submitted).length, nPres = R.rows.filter(present).length;
-  const chips = [['all','All'],['present','Present'],['absent','Absent'],['hwYes','HW submitted'],['hwNo','HW not submitted'],['bonus','Has bonus']];
+  const chips = [['all','All'],['present','Present'],['absent','Absent'],['hwYes','HW submitted'],['hwNo','HW not submitted'],['hwPost',"HW not taken today"],['bonus','Has bonus']];
   return `${hasQuiz ? `<div class="kpis three"><div class="kpi"><b class="num">${scored.length ? fmt(Math.max(...scored)) : '—'}</b><span>Top score / ${esc(R.session.max)}</span></div><div class="kpi"><b class="num">${avg === null ? '—' : fmt(Math.round(avg * 10) / 10)}</b><span>Average</span></div><div class="kpi"><b class="num">${nSub}/${nPres}</b><span>HW submitted</span></div></div>` :
       `<div class="kpis"><div class="kpi"><b class="num">${nPres}/${R.rows.length}</b><span>Present</span></div><div class="kpi"><b class="num">${nSub}/${nPres}</b><span>HW submitted</span></div></div>`}
     <label class="f" style="margin-top:4px">Sort by</label>
