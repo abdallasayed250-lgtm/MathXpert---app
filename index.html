@@ -949,6 +949,7 @@ VIEWS.more = function(){
     ${item('go','groups','group','Groups & prices','Student price, center share, supervision, assistant pay')}
     ${item('goAlerts','','bell','Alerts','Absences, low scores, homework, payments, parent notes')}
     ${item('go','ranking','trophy','Top students','Points ranking for rewards')}
+    ${item('go','game','trophy','Play & Study game','Players, ranking, progress and wrong answers')}
     ${item('go','assistants','team','Assistants & payroll','Codes, sessions attended, monthly amounts')}
     ${item('go','exams','exam','Exams','Comprehensive exams and their dates')}
     ${item('go','sessionsLog','list','All sessions','Every session with its counts')}
@@ -1294,5 +1295,7 @@ document.addEventListener('keydown', e => { if(e.key === 'Enter' && e.target.id 
 render();
 if(S.code && S.boot){ refreshBoot(true).then(ok => { if(ok) render(); }); flush(); }
 </script>
+<script>window.MX_GAME = "";</script>
+<script src="game.js"></script>
 </body>
 </html>
