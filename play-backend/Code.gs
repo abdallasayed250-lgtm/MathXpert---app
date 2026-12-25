@@ -125,7 +125,7 @@ function signin_(p) {
   if (Number(cache_().get(k) || 0) >= 8) throw say_('Too many wrong tries. Wait 15 minutes, then try again.');
   if (Number(cache_().get(k6) || 0) >= 24) throw say_('Too many wrong tries. Try again in a few hours, or ask Mr. Abdallah to reset your PIN.');
   /* after the teacher resets a PIN, the next PIN typed becomes the new one */
-  if (me && me.PIN === 'reset' && /^\d{4}$/.test(pin)) { set_(me, { PIN: hash_(me.ID + pin) }); me.PIN = hash_(me.ID + pin); }
+  if (me && me.PIN === 'reset' && /^\d{4}$/.test(pin)) { var dt = data_(me); delete dt.pn; set_(me, { PIN: hash_(me.ID + pin), Data: JSON.stringify(dt) }); }
   if (!me || me.PIN !== hash_(me.ID + pin)) { cache_().put(k, String(Number(cache_().get(k) || 0) + 1), 900); cache_().put(k6, String(Number(cache_().get(k6) || 0) + 1), 21600); throw say_('Wrong number or PIN. If you are new, register first.'); }
   if (me.Status === 'Blocked') throw say_('This account is closed. Ask Mr. Abdallah.');
   return { id: me.ID, token: token_(me), home: home_(me) };
@@ -206,7 +206,7 @@ function admin_() {
     rewards: rows_('Rewards').filter(function (r) { return r.Points && r.Reward; }).map(function (r) { return { points: Number(r.Points), reward: String(r.Reward) }; }).sort(function (a, b) { return a.points - b.points; }),
     stages: BR, now: new Date().toISOString(), sheet: SpreadsheetApp.getActive().getUrl(), players: rows_('Players').map(function (r) {
     var d = data_(r), s = {}; Object.keys(d.s || {}).forEach(function (k) { s[k] = [d.s[k][0], d.s[k][1], d.s[k][3]]; });
-    return { id: r.ID, name: r.Name, phone: phone_(r.Phone) || String(r.Phone), mine: r['My student'] === 'Yes', group: r.Group, grade: r.Grade, school: r.School, area: r.Area, code: r['Student code'], status: r.Status, reg: iso_(r.Registered), last: iso_(r['Last played']), points: Number(r.Points) || 0, stars: Number(r.Stars) || 0, level: r.Level, done: Number(r['Stages done']) || 0, right: Number(r.Right) || 0, wrong: Number(r.Wrong) || 0, min: Number(r.Minutes) || 0, got: d.g || [], s: s, c: d.c || {} };
+    return { id: r.ID, name: r.Name, phone: phone_(r.Phone) || String(r.Phone), mine: r['My student'] === 'Yes', group: r.Group, grade: r.Grade, school: r.School, area: r.Area, code: r['Student code'], status: r.Status, reg: iso_(r.Registered), last: iso_(r['Last played']), points: Number(r.Points) || 0, stars: Number(r.Stars) || 0, level: r.Level, pin: d.pn || '', done: Number(r['Stages done']) || 0, right: Number(r.Right) || 0, wrong: Number(r.Wrong) || 0, min: Number(r.Minutes) || 0, got: d.g || [], s: s, c: d.c || {} };
   }) };
 }
 function student_(p) {
@@ -231,10 +231,10 @@ function manage_(p) {
     }
     if (p.what === 'stop') { var q = rows_('Missions').filter(function (m) { return String(m.ID) === String(p.mission); })[0]; if (!q) throw say_('Mission not found.'); tab_('Missions').getRange(q.row, 8).setValue('No'); return { done: true }; }
     var r = find_('ID', String(p.id)); if (!r) throw say_('Player not found.');
-    /* PINs are stored scrambled, so nobody can read one. The teacher makes a new one and gives it to the student. */
+    /* A PIN that the student chose is stored scrambled and nobody can read it. One that the teacher made stays readable for the teacher only. */
     if (p.what === 'pin') return { pin: newPin_(r) };
     /* starts from zero: the account and the list of gifts he already received stay */
-    else if (p.what === 'clear') { var o = data_(r); set_(r, { 'Last played': '', Points: 0, Stars: 0, Level: 'Beginner', 'Stages done': 0, 'Statics %': 0, 'Dynamics %': 0, 'Calculus %': 0, 'Algebra %': 0, 'Solid %': 0, 'Subjects %': 0, 'Brain %': 0, Right: 0, Wrong: 0, 'Accuracy %': '', 'Weakest chapter': '', Minutes: 0, Data: JSON.stringify({ g: o.g || [], r: Date.now().toString(36) }) }); wipe_('Attempts', r.ID); wipe_('Answers', r.ID); }
+    else if (p.what === 'clear') { var o = data_(r); set_(r, { 'Last played': '', Points: 0, Stars: 0, Level: 'Beginner', 'Stages done': 0, 'Statics %': 0, 'Dynamics %': 0, 'Calculus %': 0, 'Algebra %': 0, 'Solid %': 0, 'Subjects %': 0, 'Brain %': 0, Right: 0, Wrong: 0, 'Accuracy %': '', 'Weakest chapter': '', Minutes: 0, Data: JSON.stringify({ g: o.g || [], pn: o.pn || '', r: Date.now().toString(36) }) }); wipe_('Attempts', r.ID); wipe_('Answers', r.ID); }
     else if (p.what === 'delete') { props_().setProperty('lastId', String(Math.max(Number(props_().getProperty('lastId')) || 0, Number(String(r.ID).slice(1))))); tab_('Players').deleteRow(r.row); wipe_('Attempts', r.ID); wipe_('Answers', r.ID); wipe_('Gifts', r.ID); }
     else if (p.what === 'gift') { var d = data_(r), w = text_(p.value, 60); if (!w) throw say_('Unknown reward.'); d.g = d.g || []; if (d.g.indexOf(w) < 0) { d.g.push(w); set_(r, { Data: JSON.stringify(d) }); tab_('Gifts').appendRow([new Date(), r.ID, r.Name, r.Group, w, r.Points]); } }
     else if (p.what === 'status' && ['Active', 'Blocked', 'Teacher'].indexOf(p.value) >= 0) set_(r, { Status: p.value });
@@ -244,7 +244,7 @@ function manage_(p) {
 }
 function newPin_(r) {
   var n; do { n = String(parseInt(Utilities.getUuid().replace(/-/g, '').slice(0, 8), 16) % 10000); while (n.length < 4) n = '0' + n; } while (/^(\d)\1{3}$|^1234$|^0123$/.test(n));
-  set_(r, { PIN: hash_(r.ID + n) }); var ph = phone_(r.Phone); cache_().remove('fail_' + ph); cache_().remove('fail6_' + ph); return n;
+  var d = data_(r); d.pn = n; set_(r, { PIN: hash_(r.ID + n), Data: JSON.stringify(d) }); var ph = phone_(r.Phone); cache_().remove('fail_' + ph); cache_().remove('fail6_' + ph); return n;
 }
 /** Removes every line of one player from a tab. The lines that stay are written first, so nothing else can be lost. */
 function wipe_(name, id) {
@@ -255,7 +255,7 @@ function wipe_(name, id) {
 }
 function resetSelected() {
   var sh = SpreadsheetApp.getActiveSheet(), i = sh.getActiveCell().getRow(); if (sh.getName() !== 'Players' || i < 2) return SpreadsheetApp.getUi().alert('Select a row in the Players tab first.');
-  var r = find_('ID', sh.getRange(i, 1).getValue()); if (!r) return; SpreadsheetApp.getUi().alert('The new PIN of ' + r.Name + ' is ' + newPin_(r) + '. Send it to him now. It can not be shown again.');
+  var r = find_('ID', sh.getRange(i, 1).getValue()); if (!r) return; SpreadsheetApp.getUi().alert('The new PIN of ' + r.Name + ' is ' + newPin_(r) + '. Send it to him now. You also find it on his page in your app.');
 }
 
 /* ---------- recognising real students: same phone (his or a parent's), or the same full name ---------- */
