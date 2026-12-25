@@ -187,17 +187,11 @@ function fair_(p, m, won, score) {
   var max = m ? Math.max(6, 30 - 6 * bad) : l.length ? Math.round(30 * good / l.length) : 0;
   if (l.length < (m ? 3 : 1) || score > max || !(Number(p.secs) >= MIN_SECS)) throw say_('This score was not accepted.', 'bad');
 }
-/** Students see their own group table as first name and one letter, never numbers or full names. */
+/** What a student sees: his own points and the rewards. Never another player, and never a place in a ranking: that is for the teacher only. */
 function board_(me) {
-  var all = rows_('Players').filter(function (r) { return r.Status === 'Active' || r.ID === me.ID; });
-  var make = function (f) {
-    var rank = 0, last = null, list = all.filter(f).sort(function (a, b) { return b.Points - a.Points || b.Stars - a.Stars; }).map(function (r, i) { if (r.Points !== last) { rank = i + 1; last = r.Points; } return { rank: rank, name: short_(r.Name), total: Number(r.Points) || 0, level: r.Level, me: r.ID === me.ID }; });
-    var mine = list.filter(function (r) { return r.me; })[0]; return { top: list.slice(0, 10), rank: mine.rank, total: mine.total, of: list.length };
-  };
-  return { all: make(function () { return true; }), group: me.Group ? make(function (r) { return r.Group === me.Group && r.Grade === me.Grade; }) : null, groupName: me.Group || '', got: data_(me).g || [],
+  return { total: Number(me.Points) || 0, got: data_(me).g || [],
     rewards: rows_('Rewards').filter(function (r) { return r.Points && r.Reward; }).map(function (r) { return { points: Number(r.Points), reward: String(r.Reward) }; }).sort(function (a, b) { return a.points - b.points; }) };
 }
-function short_(n) { var w = String(n).trim().split(/\s+/); return w[0] + (w[1] ? ' ' + w[1].charAt(0) + '.' : ''); }
 
 /* ---------- the teacher's page in the classroom app ---------- */
 function teacher_(key) {
