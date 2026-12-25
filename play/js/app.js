@@ -42,12 +42,12 @@
   const call = async (action, payload = {}) => { const r = await fetch(API, { method: 'POST', body: JSON.stringify({ action, id: S.id, token: S.token, payload }) }), d = await r.json(); if (!d.ok) throw Object.assign(new Error(d.error), { said: true, code: d.code }); return d.data; };
   let busy = false;
   /* finished stages wait here until the sheet has them, so nothing is lost without internet */
-  const flush = async () => { if (!API || !S.me || busy) return; busy = true; try { while (S.queue.length) { const job = S.queue[0]; try { S.me.total = (await call('save', job)).total; } catch (e) { if (!e.said || ['busy', 'auth'].includes(e.code)) return; job.fail = (job.fail || 0) + 1; if (e.code !== 'bad' && job.fail < 5) { keep(); return; } } S.queue = S.queue.filter(j => j.uid !== job.uid); keep(); } } catch { /* later */ } finally { busy = false; } };
+  const flush = async () => { if (!API || !S.me || busy) return; busy = true; try { while (S.queue.length) { const job = S.queue[0]; try { S.me.total = (await call('save', job)).total; } catch (e) { if (e.code === 'reset') { S.queue = []; keep(); take(await call('login')); toast(e.message); if ($('.worlds')) hub(); return; } if (!e.said || ['busy', 'auth'].includes(e.code)) return; job.fail = (job.fail || 0) + 1; if (e.code !== 'bad' && job.fail < 5) { keep(); return; } } S.queue = S.queue.filter(j => j.uid !== job.uid); keep(); } } catch { /* later */ } finally { busy = false; } };
   addEventListener('online', flush); setInterval(() => { if (S.queue.length) flush(); }, 40000); let asked = Date.now();
   document.addEventListener('visibilitychange', () => { if (document.hidden || !API || !S.me || Date.now() - asked < 60000) return; asked = Date.now(); flush().then(() => call('login')).then(m => { take(m); if ($('.worlds')) hub(); }).catch(() => { /* offline: keep what is here */ }); });
   const total = () => Object.values(S.pts).reduce((a, b) => a + b, 0);
   /* every stage that ends is sent once: the score and each question with the student's own answer */
-  const send = (s, st, o) => { if (!API) return; S.queue.push({ uid: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), game: s.id, chapter: s.kind === 'quiz' ? 'Class quiz' : BANK[s.w.br][s.ci].n, kind: s.kind === 'quiz' ? 'Class quiz' : nameOf(s), secs: Math.round((Date.now() - st.t0) / 1000), answers: st.ans, ...o }); st.sent = true; keep(); flush(); };
+  const send = (s, st, o) => { if (!API) return; S.queue.push({ rs: S.rs || '', uid: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), game: s.id, chapter: s.kind === 'quiz' ? 'Class quiz' : BANK[s.w.br][s.ci].n, kind: s.kind === 'quiz' ? 'Class quiz' : nameOf(s), secs: Math.round((Date.now() - st.t0) / 1000), answers: st.ans, ...o }); st.sent = true; keep(); flush(); };
   const record = (id, score, n) => { S.best[id] = Math.max(stars(id), n); const c = cfg(), m = c.focus && id.startsWith(c.focus + '-') ? c.mult || 1 : 1, was = S.pts[id] || 0, w = WORLDS.find(x => x.k === id[0]), boss = w && line(w).find(x => x.id === id)?.kind === 'boss' ? c.boss : 0, day = new Date().toLocaleDateString('en-CA'), mis = c.missions.some(x => x.bonus && x.until >= day && x.levels.includes(id)) ? 10 : 0; S.pts[id] = Math.max(was, score * m + boss + mis); keep(); return S.pts[id] - was; };
   let cur = null;
   const note = (q, g, a, ok, lv) => { if (!cur) return; const now = Date.now(); cur.ans.push({ q: String(q).replace(/<[^>]*>/g, '').slice(0, 300), g: String(g ?? '').slice(0, 80), a: String(a ?? '').slice(0, 80), ok: !!ok, lv: lv || '', t: Math.round((now - cur.tq) / 1000) }); cur.tq = now; };
@@ -96,7 +96,7 @@
       go($('#f .btn'), 'Creating your account…', async () => enter(await call('register', p), true), er);
     };
   };
-  const take = m => { S.me = m; if (!S.queue.length && m.pts) S.pts = {}; for (const [k, v] of Object.entries(m.pts || {})) S.pts[k] = Math.max(S.pts[k] || 0, v); for (const [k, v] of Object.entries(m.stars || {})) S.best[k] = Math.max(S.best[k] || 0, v); keep(); };
+  const take = m => { if ((m.rs || '') !== (S.rs || '')) { S.best = {}; S.pts = {}; S.queue = []; S.rs = m.rs; } S.me = m; if (!S.queue.length && m.pts) S.pts = {}; for (const [k, v] of Object.entries(m.pts || {})) S.pts[k] = Math.max(S.pts[k] || 0, v); for (const [k, v] of Object.entries(m.stars || {})) S.best[k] = Math.max(S.best[k] || 0, v); keep(); };
 
   const find = id => { const w = WORLDS.find(x => x.k === id[0]); return w && line(w).find(s => s.id === id); };
   const hub = () => {

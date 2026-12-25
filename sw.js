@@ -1,5 +1,5 @@
 /* MathXpert Classroom – keeps the app shell on the phone so it opens without internet. */
-const CACHE = 'mx-shell-v20';
+const CACHE = 'mx-shell-v21';
 const SHELL = ['./', './index.html', './game.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('mx-shell') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });

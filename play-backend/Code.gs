@@ -113,7 +113,7 @@ function register_(p) {
   slow_('reg_all', 600, 3600, 'Too many people are joining right now. Try again in a few minutes.');
   return locked_(function () {
     if (find_('Phone', phone)) throw say_('This number is already registered. Sign in with your PIN.', 'exists');
-    var sh = tab_('Players'), id = 'P' + String(sh.getLastRow() + 1000), code = mine ? match_(phone, name, classroom_()) : '';
+    var sh = tab_('Players'), id = 'P' + String(Math.max(sh.getLastRow() + 1000, (Number(props_().getProperty('lastId')) || 0) + 1)), code = mine ? match_(phone, name, classroom_()) : '';
     while (find_('ID', id)) id = 'P' + (Number(id.slice(1)) + 1);
     sh.appendRow(row_({ ID: id, Name: name, Phone: phone, 'My student': mine ? 'Yes' : 'No', Group: mine ? group : '', Grade: grade, School: school, Area: area, 'Student code': code, Status: 'Active', Registered: new Date(), Points: 0, Stars: 0, Level: 'Beginner', 'Stages done': 0, Right: 0, Wrong: 0, Minutes: 0, PIN: hash_(id + pin), Data: '{}' }));
     var me = find_('ID', id); return { id: id, token: token_(me), home: home_(me) };
@@ -141,7 +141,7 @@ function home_(me) {
   var c = cfg_(), d = data_(me), round = String(c.Round || '1'), stars = {}, pts = {}, acc = rows_('Levels');
   Object.keys(d.s || {}).forEach(function (k) { stars[k] = d.s[k][1]; pts[k] = d.s[k][2]; });
   return {
-    name: me.Name, grade: me.Grade, group: me.Group, total: Number(me.Points) || 0, stars: stars, pts: pts,
+    name: me.Name, grade: me.Grade, group: me.Group, total: Number(me.Points) || 0, stars: stars, pts: pts, rs: d.r || '',
     cfg: { round: round, focus: String(c['Focus Chapter'] || '').trim().toUpperCase(), open: String(c['Open Chapters'] || '').toUpperCase().split(/[^A-Z0-9]+/).filter(String).concat(acc.filter(function (r) { return r.Access === 'Open'; }).map(function (r) { return r.Level; })), mult: Number(c['Focus Multiplier']) || 1, branches: String(c['Branches ' + me.Grade] || ''), all: me.Status === 'Teacher', mode: String(c['Levels Mode']) === 'Teacher' ? 'Teacher' : 'Free', closed: acc.filter(function (r) { return r.Access === 'Closed'; }).map(function (r) { return r.Level; }), missions: missions_(me), boss: BONUS_BOSS },
     questions: rows_('Questions').filter(function (r) { return r.Question && String(r.Round) === round && (!r.Grade || r.Grade === me.Grade); }).map(function (r) {
       return { q: String(r.Question), o: ['A', 'B', 'C', 'D'].map(function (k) { return String(r[k]); }).filter(String), a: 'ABCD'.indexOf(String(r.Correct).trim().toUpperCase()), w: String(r.Explanation || '') };
@@ -155,6 +155,7 @@ function save_(me, p) {
   if (STRICT) fair_(p, m, won, score);
   return locked_(function () {
     me = find_('ID', me.ID); var d = data_(me); d.s = d.s || {}; d.c = d.c || {}; d.u = d.u || [];
+    if (d.r && String(p.rs || '') !== d.r) throw say_('Mr. Abdallah reset your results. You start again from zero.', 'reset');
     if (d.u.indexOf(uid) >= 0) return { total: Number(me.Points) || 0 };
     /* the time he says he played can not be longer than the time since he joined */
     var since = me.Registered instanceof Date ? (Date.now() - me.Registered.getTime()) / 60000 : 1e9;
@@ -230,16 +231,31 @@ function manage_(p) {
     }
     if (p.what === 'stop') { var q = rows_('Missions').filter(function (m) { return String(m.ID) === String(p.mission); })[0]; if (!q) throw say_('Mission not found.'); tab_('Missions').getRange(q.row, 8).setValue('No'); return { done: true }; }
     var r = find_('ID', String(p.id)); if (!r) throw say_('Player not found.');
-    if (p.what === 'pin') set_(r, { PIN: 'reset' });
+    /* PINs are stored scrambled, so nobody can read one. The teacher makes a new one and gives it to the student. */
+    if (p.what === 'pin') return { pin: newPin_(r) };
+    /* starts from zero: the account and the list of gifts he already received stay */
+    else if (p.what === 'clear') { var o = data_(r); set_(r, { 'Last played': '', Points: 0, Stars: 0, Level: 'Beginner', 'Stages done': 0, 'Statics %': 0, 'Dynamics %': 0, 'Calculus %': 0, 'Algebra %': 0, 'Solid %': 0, 'Subjects %': 0, 'Brain %': 0, Right: 0, Wrong: 0, 'Accuracy %': '', 'Weakest chapter': '', Minutes: 0, Data: JSON.stringify({ g: o.g || [], r: Date.now().toString(36) }) }); wipe_('Attempts', r.ID); wipe_('Answers', r.ID); }
+    else if (p.what === 'delete') { props_().setProperty('lastId', String(Math.max(Number(props_().getProperty('lastId')) || 0, Number(String(r.ID).slice(1))))); tab_('Players').deleteRow(r.row); wipe_('Attempts', r.ID); wipe_('Answers', r.ID); wipe_('Gifts', r.ID); }
     else if (p.what === 'gift') { var d = data_(r), w = text_(p.value, 60); if (!w) throw say_('Unknown reward.'); d.g = d.g || []; if (d.g.indexOf(w) < 0) { d.g.push(w); set_(r, { Data: JSON.stringify(d) }); tab_('Gifts').appendRow([new Date(), r.ID, r.Name, r.Group, w, r.Points]); } }
     else if (p.what === 'status' && ['Active', 'Blocked', 'Teacher'].indexOf(p.value) >= 0) set_(r, { Status: p.value });
     else throw say_('Unknown request.');
     return { done: true };
   });
 }
+function newPin_(r) {
+  var n; do { n = String(parseInt(Utilities.getUuid().replace(/-/g, '').slice(0, 8), 16) % 10000); while (n.length < 4) n = '0' + n; } while (/^(\d)\1{3}$|^1234$|^0123$/.test(n));
+  set_(r, { PIN: hash_(r.ID + n) }); var ph = phone_(r.Phone); cache_().remove('fail_' + ph); cache_().remove('fail6_' + ph); return n;
+}
+/** Removes every line of one player from a tab. The lines that stay are written first, so nothing else can be lost. */
+function wipe_(name, id) {
+  var sh = tab_(name), n = sh.getLastRow() - 1, w = TABS[name].length; if (n < 1) return;
+  var v = sh.getRange(2, 1, n, w).getValues(), keep = v.filter(function (x) { return String(x[1]) !== String(id); }); if (keep.length === n) return;
+  if (keep.length) sh.getRange(2, 1, keep.length, w).setValues(keep);
+  sh.getRange(2 + keep.length, 1, n - keep.length, w).clearContent();
+}
 function resetSelected() {
   var sh = SpreadsheetApp.getActiveSheet(), i = sh.getActiveCell().getRow(); if (sh.getName() !== 'Players' || i < 2) return SpreadsheetApp.getUi().alert('Select a row in the Players tab first.');
-  sh.getRange(i, P.indexOf('PIN') + 1).setValue('reset'); SpreadsheetApp.getUi().alert('Done. The next PIN this student types becomes the new one.');
+  var r = find_('ID', sh.getRange(i, 1).getValue()); if (!r) return; SpreadsheetApp.getUi().alert('The new PIN of ' + r.Name + ' is ' + newPin_(r) + '. Send it to him now. It can not be shown again.');
 }
 
 /* ---------- recognising real students: same phone (his or a parent's), or the same full name ---------- */
