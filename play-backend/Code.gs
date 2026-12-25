@@ -19,6 +19,8 @@ var TABS = {
   Config: ['Key', 'Value', 'Meaning']
 };
 /* 30 points for a perfect stage, plus the two bonuses. A stage counts once, with its best result. */
+/* fair play: the server checks every score against the answers and the real time, whatever the phone says */
+var STRICT = true, MIN_SECS = 5;
 var BONUS_BOSS = 20, BONUS_MISSION = 10;
 var BADGES = [[200, 'Bronze badge'], [600, 'Silver badge'], [1200, 'Gold badge'], [2500, 'Platinum badge'], [4500, 'Diamond badge'], [7000, 'Legend badge']];
 var DEFAULTS = [
@@ -104,6 +106,7 @@ function register_(p) {
   if (name.split(' ').filter(function (w) { return w.length > 1; }).length < 3) throw say_('Write your full name: first, father and family name.');
   if (!phone) throw say_('Write a correct mobile number, like 01012345678.');
   if (!/^\d{4}$/.test(pin)) throw say_('Choose a PIN of 4 digits.');
+  if (STRICT && /^(\d)\1{3}$|^1234$|^0123$/.test(pin)) throw say_('This PIN is too easy to guess. Choose another one.');
   if (p.agree !== true) throw say_('Please read and accept the note about your data.');
   var group = text_(p.group, 30), grade = text_(p.grade, 30), school = text_(p.school, 60), area = text_(p.area, 40);
   if (!grade || (mine ? !group : !school || !area)) throw say_('Please fill in every box.');
@@ -117,12 +120,13 @@ function register_(p) {
   });
 }
 function signin_(p) {
-  var phone = phone_(p.phone), pin = String(p.pin || ''), me = phone && find_('Phone', phone), k = 'fail_' + phone;
+  var phone = phone_(p.phone), pin = String(p.pin || ''), me = phone && find_('Phone', phone), k = 'fail_' + phone, k6 = 'fail6_' + phone;
   if (!phone) throw say_('Write a correct mobile number, like 01012345678.');
   if (Number(cache_().get(k) || 0) >= 8) throw say_('Too many wrong tries. Wait 15 minutes, then try again.');
+  if (Number(cache_().get(k6) || 0) >= 24) throw say_('Too many wrong tries. Try again in a few hours, or ask Mr. Abdallah to reset your PIN.');
   /* after the teacher resets a PIN, the next PIN typed becomes the new one */
   if (me && me.PIN === 'reset' && /^\d{4}$/.test(pin)) { set_(me, { PIN: hash_(me.ID + pin) }); me.PIN = hash_(me.ID + pin); }
-  if (!me || me.PIN !== hash_(me.ID + pin)) { cache_().put(k, String(Number(cache_().get(k) || 0) + 1), 900); throw say_('Wrong number or PIN. If you are new, register first.'); }
+  if (!me || me.PIN !== hash_(me.ID + pin)) { cache_().put(k, String(Number(cache_().get(k) || 0) + 1), 900); cache_().put(k6, String(Number(cache_().get(k6) || 0) + 1), 21600); throw say_('Wrong number or PIN. If you are new, register first.'); }
   if (me.Status === 'Blocked') throw say_('This account is closed. Ask Mr. Abdallah.');
   return { id: me.ID, token: token_(me), home: home_(me) };
 }
@@ -148,9 +152,13 @@ function home_(me) {
 function save_(me, p) {
   var uid = String(p.uid || '').replace(/[^a-z0-9]/gi, '').slice(0, 30), game = String(p.game || ''), m = STAGE.exec(game), quiz = /^quiz\d{0,4}$/.test(game), won = p.won !== false, score = won ? Number(p.score) : 0;
   if (!uid || (!m && !quiz) || (m && Number(m[2]) > CH[m[1]]) || !(score >= 0 && score <= 30) || Math.floor(score) !== score) throw say_('This score was not accepted.', 'bad');
+  if (STRICT) fair_(p, m, won, score);
   return locked_(function () {
     me = find_('ID', me.ID); var d = data_(me); d.s = d.s || {}; d.c = d.c || {}; d.u = d.u || [];
     if (d.u.indexOf(uid) >= 0) return { total: Number(me.Points) || 0 };
+    /* the time he says he played can not be longer than the time since he joined */
+    var since = me.Registered instanceof Date ? (Date.now() - me.Registered.getTime()) / 60000 : 1e9;
+    if (STRICT && Number(me.Minutes || 0) + (Number(p.secs) || 0) / 60 > since + 3) throw say_('This score was not accepted.', 'bad');
     d.u.push(uid); d.u = d.u.slice(-40);
     var c = cfg_(), ch = m ? m[1] + m[2] : 'quiz', focus = String(c['Focus Chapter'] || '').trim().toUpperCase(), stars = !won ? 0 : score >= 27 ? 3 : score >= 20 ? 2 : 1;
     var mis = won && m ? missions_(me).filter(function (x) { return x.bonus && x.levels.indexOf(game) >= 0; }).length : 0;
@@ -172,6 +180,12 @@ function save_(me, p) {
       Right: R, Wrong: W, 'Accuracy %': R + W ? Math.round(100 * R / (R + W)) : '', 'Weakest chapter': weak && d.c[weak][1] ? d.c[weak][2] : '', Minutes: Math.round((Number(me.Minutes || 0) + secs / 60) * 10) / 10, Data: JSON.stringify(d) });
     return { total: total };
   });
+}
+/** A won stage needs its answers, a possible time, and a score that fits the mistakes in it. */
+function fair_(p, m, won, score) {
+  if (!won) return; var l = Array.isArray(p.answers) ? p.answers : [], bad = l.filter(function (a) { return !a || !a.ok; }).length, good = l.length - bad;
+  var max = m ? Math.max(6, 30 - 6 * bad) : l.length ? Math.round(30 * good / l.length) : 0;
+  if (l.length < (m ? 3 : 1) || score > max || !(Number(p.secs) >= MIN_SECS)) throw say_('This score was not accepted.', 'bad');
 }
 /** Students see their own group table as first name and one letter, never numbers or full names. */
 function board_(me) {
